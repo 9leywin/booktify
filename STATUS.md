@@ -2,7 +2,7 @@
 
 Обновляется по ходу работы. План — в [PLAN.md](PLAN.md).
 
-## Booktify 1.1.0: подготовка выпуска «Приёмник»
+## Booktify 1.1.0: выпуск «Приёмник» опубликован
 
 Порядок проверки, сборки и публикации описан в [PUBLISH.md](PUBLISH.md). Актуальные опубликованные сборки см. в [GitHub Releases](https://github.com/9leywin/booktify/releases).
 
