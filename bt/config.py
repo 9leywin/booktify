@@ -13,6 +13,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field
 
 from . import secrets
+from .llm import is_local_endpoint
 
 PROVIDERS = {
     "DeepSeek": "https://api.deepseek.com",
@@ -205,7 +206,6 @@ class Settings:
     output_dir: str = ""
     api_key_enc: str = ""
     last_folder: str = ""
-    demo_mode: bool = False
     recent: list[str] = field(default_factory=list)
 
     # ---------------------------------------------------------------- доступ
@@ -220,6 +220,10 @@ class Settings:
     @property
     def has_key(self) -> bool:
         return bool(self.api_key.strip())
+
+    @property
+    def can_translate(self) -> bool:
+        return self.has_key or is_local_endpoint(self.base_url)
 
     @property
     def needs_review(self) -> bool:

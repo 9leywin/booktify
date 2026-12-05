@@ -5,7 +5,7 @@ import zipfile
 
 from bt.epubbuild import validate_epub
 from bt.importers import import_book
-from bt.llm import MockClient
+from tests.model_doubles import MockClient
 from bt.surgery import build_epub_surgery
 from bt.translate import TranslationOptions, Translator
 from tests import fixtures

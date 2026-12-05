@@ -69,20 +69,14 @@ def selftest(out_path: str) -> int:
         report["sections"] = len(book.sections)
         report["blocks"] = book.blocks
 
-        from bt.llm import MockClient
-        from bt.translate import TranslationOptions, Translator
+        from bt.chunker import make_chunks
 
-        translator = Translator(
-            MockClient(), options=TranslationOptions(jobs=1, cache_dir=os.path.join(tmp, "cache"))
-        )
-        result = translator.run(book)
-        report["chunks"] = result.chunks_total
-        report["translated"] = len(result.blocks)
+        report["chunks"] = len(make_chunks(book))
 
         from bt.epubbuild import build_epub, validate_epub
 
         out = os.path.join(tmp, "out.epub")
-        warnings = build_epub(book, out, translations=result.blocks)
+        warnings = build_epub(book, out)
         problems = validate_epub(out)
         report["epub_bytes"] = os.path.getsize(out)
         report["epub_problems"] = problems + list(warnings)

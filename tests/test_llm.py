@@ -2,12 +2,12 @@ import json
 import unittest
 from unittest import mock
 
+from tests.model_doubles import MockClient
 from bt.llm import (
     LLMClient,
     LLMConfig,
     LLMPermanent,
     LLMRetryable,
-    MockClient,
     Usage,
     _parse_response,
 )

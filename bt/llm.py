@@ -4,13 +4,14 @@
 любой провайдер с тем же форматом (DeepSeek, OpenRouter, LM Studio, Ollama)
 подключался одной строкой адреса.
 
-Транспорт подменяется: в тестах и в режиме «без сети» работает мок, а не HTTP.
+Транспорт подменяется: в тестах можно передать собственный обработчик запросов.
 """
 
 from __future__ import annotations
 
 import json
-import re
+import ipaddress
+from urllib.parse import urlsplit
 import time
 import urllib.error
 import urllib.request
@@ -83,6 +84,18 @@ class LLMConfig:
     extra_headers: dict[str, str] = field(default_factory=dict)
 
 
+def is_local_endpoint(base_url: str) -> bool:
+    """Only a loopback HTTP endpoint may omit provider credentials."""
+    try:
+        url = urlsplit(base_url)
+        host = url.hostname or ""
+        return url.scheme in ("http", "https") and (
+            host.rstrip(".").lower() == "localhost" or ipaddress.ip_address(host).is_loopback
+        )
+    except ValueError:
+        return False
+
+
 class LLMClient:
     """Боевой клиент. `transport` можно подменить для тестов."""
 
@@ -92,7 +105,7 @@ class LLMClient:
 
     def chat(self, system: str, user: str, *, temperature: float | None = None,
              max_tokens: int | None = None) -> LLMResponse:
-        if not self.config.api_key:
+        if not self.config.api_key.strip() and not is_local_endpoint(self.config.base_url):
             raise LLMPermanent("не задан ключ доступа к модели")
 
         url = self.config.base_url.rstrip("/") + "/chat/completions"
@@ -116,8 +129,9 @@ class LLMClient:
 
         headers = {
             "Content-Type": "application/json",
-            "Authorization": f"Bearer {self.config.api_key}",
         }
+        if self.config.api_key.strip():
+            headers["Authorization"] = f"Bearer {self.config.api_key.strip()}"
         headers.update(self.config.extra_headers)
 
         last: Exception | None = None
@@ -194,84 +208,3 @@ def _parse_response(data: dict[str, Any]) -> LLMResponse:
         raw=data,
         finish_reason=finish,
     )
-
-
-# --------------------------------------------------------------------- мок-модель
-
-BLOCK_RE = re.compile(r'<block id="([^"]+)">(.*?)</block>', re.S)
-
-
-class MockClient:
-    """Детерминированная «модель» для тестов и демонстрации конвейера без сети.
-
-    Ничего не переводит: помечает текст внутри каждого блока. Этого достаточно,
-    чтобы проверить разбор ответа, валидацию, кэш, сборку EPUB и прогресс.
-    """
-
-    def __init__(self, marker: str = "ПЕРЕВОД: ", fail_first: int = 0):
-        self.marker = marker
-        self.fail_first = fail_first
-        self.calls = 0
-
-    def chat(self, system: str, user: str, **_: Any) -> LLMResponse:
-        self.calls += 1
-        if self.calls <= self.fail_first:
-            raise LLMRetryable("мок: временная ошибка")
-
-        blocks = BLOCK_RE.findall(user)
-        out = {}
-        for block_id, html in blocks:
-            out[block_id] = _mark(html, self.marker)
-
-        text = json.dumps(
-            {"blocks": [{"id": k, "ru": v} for k, v in out.items()], "new_terms": [], "uncertain": []},
-            ensure_ascii=False,
-        )
-        return LLMResponse(
-            text=text,
-            usage=Usage(prompt_tokens=len(user) // 4, completion_tokens=len(text) // 4),
-        )
-
-
-VOID_TAGS = {"img", "br", "hr", "meta", "link", "input", "source"}
-
-
-def _mark(html: str, marker: str) -> str:
-    stripped = html.strip()
-    match = re.match(r"\s*<([a-zA-Z0-9]+)([^>]*)>", stripped)
-    if not match:
-        return marker + stripped
-    tag, attrs = match.group(1), match.group(2)
-    if tag.lower() in VOID_TAGS or attrs.rstrip().endswith("/"):
-        return stripped
-    rest = stripped[match.end():]
-    close = f"</{tag}>"
-    body = rest[: -len(close)] if rest.endswith(close) else rest
-    return f"<{tag}{attrs}>{marker}{body}{close}"
-
-
-class MockReviewer:
-    """Мок редактора: меняет маркер перевода на «ГОТОВО:» в первом блоке фрагмента."""
-
-    def __init__(self, find: str = "ПЕРЕВОД:", replace: str = "ГОТОВО:"):
-        self.find = find
-        self.replace = replace
-        self.calls = 0
-
-    def chat(self, system: str, user: str, **_: Any) -> LLMResponse:
-        self.calls += 1
-        ids = re.findall(r"### Блок (\S+)", user)
-        edits = []
-        if ids:
-            edits.append(
-                {
-                    "id": ids[0],
-                    "priority": "minor",
-                    "find": self.find,
-                    "replace": self.replace,
-                    "problem": "мок: проверка применения правок",
-                }
-            )
-        text = json.dumps({"edits": edits}, ensure_ascii=False)
-        return LLMResponse(text=text, usage=Usage(prompt_tokens=len(user) // 4,
-                                                  completion_tokens=len(text) // 4))

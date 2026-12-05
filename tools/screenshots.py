@@ -105,6 +105,17 @@ def main() -> int:
 
     theme.set_mode(False)
     app.setStyleSheet(theme.qss())
+
+    # Установщик: своя палитра, но тот же корпус.
+    import installer_main
+
+    app.setStyleSheet(installer_main.SETUP_QSS)
+    setup = installer_main.SetupWindow()
+    setup.resize(620, 400)
+    setup.show()
+    app.processEvents()
+    save(setup, os.path.join(out_dir, "7-setup.png"))
+    setup.close()
     return 0
 
 

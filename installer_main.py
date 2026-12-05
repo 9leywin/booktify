@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 APP_NAME = "Booktify"
-APP_VERSION = "1.0.1"
+from bt import __version__ as APP_VERSION
 APP_EXE = "Booktify.exe"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Booktify"
 
@@ -151,7 +151,7 @@ Start-Process powershell -ArgumentList '-NoProfile','-Command',"Start-Sleep -Sec
     return path
 
 
-def register_uninstall(target: str, uninstaller: str, version: str = "1.0.1") -> None:
+def register_uninstall(target: str, uninstaller: str, version: str = APP_VERSION) -> None:
     exe = os.path.join(target, APP_EXE)
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, UNINSTALL_KEY) as key:
         winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, APP_NAME)
@@ -392,20 +392,25 @@ def silent_install(target: str, desktop: bool) -> int:
 
 
 SETUP_QSS = """
-* { font-family: "Segoe UI", sans-serif; font-size: 15px; color: #1B2233; }
-QWidget { background: #F5F7FB; }
+* { font-family: "Segoe UI", sans-serif; font-size: 15px; color: #262520; }
+QWidget { background: #EEEAE2; }
 QLabel#H1 { font-size: 30px; font-weight: 600; }
-QLabel#Subtitle { color: #6B7280; }
-QLabel#Stat { color: #6B7280; }
-QLineEdit { background: #FFFFFF; border: 1px solid #E1E6F0; border-radius: 10px; padding: 9px 12px; }
-QPushButton { background: #FFFFFF; border: 1px solid #E1E6F0; border-radius: 10px; padding: 10px 18px; }
-QPushButton:hover { border-color: #B9C4DA; }
-QPushButton#Primary { background: #2F6FED; color: white; border: none; border-radius: 12px; padding: 14px 26px; font-weight: 600; }
-QPushButton#Primary:hover { background: #255FD0; }
-QProgressBar { background: #E3E8F2; border: none; border-radius: 6px; height: 10px; }
-QProgressBar::chunk { background: #2F6FED; border-radius: 6px; }
-QCheckBox::indicator { width: 18px; height: 18px; border-radius: 5px; border: 2px solid #B9C4DA; background: #FFFFFF; }
-QCheckBox::indicator:checked { background: #2F6FED; border-color: #2F6FED; }
+QLabel#Subtitle { color: #5B574D; }
+QLabel#Stat { color: #5B574D; }
+QLineEdit { background: #F5F2EB; border: 1px solid #B9B2A5; border-top-color: #837B6B;
+    border-bottom-color: #FFFCF5; border-radius: 5px; padding: 8px 10px; }
+QPushButton { background: #F5F2EB; border: 1px solid #837B6B; border-top-color: #FFFCF5;
+    border-bottom-width: 3px; border-radius: 6px; padding: 8px 16px; }
+QPushButton:hover { background: #FFFCF5; }
+QPushButton#Primary { background: #C44221; color: #FFFFFF; border: 1px solid #78331F;
+    border-top: 2px solid #E4825D; border-bottom-width: 3px; border-radius: 7px;
+    padding: 11px 24px; font-weight: 600; }
+QPushButton#Primary:hover { background: #AC361C; }
+QProgressBar { background: #CDD0AE; border: 1px solid #96987F; border-radius: 4px; height: 10px; }
+QProgressBar::chunk { background: #292C1E; border-radius: 3px; }
+QCheckBox::indicator { width: 18px; height: 18px; border-radius: 4px; border: 1px solid #837B6B;
+    background: #F5F2EB; }
+QCheckBox::indicator:checked { background: #C44221; border-color: #78331F; }
 """
 
 

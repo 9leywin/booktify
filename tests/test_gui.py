@@ -60,12 +60,14 @@ class GuiSmokeTest(unittest.TestCase):
         self.window._on_done(outcome)
         self.assertIs(self.window.stack.currentWidget(), self.window.done_page)
 
-    def test_key_banner_toggles(self) -> None:
-        self.assertFalse(self.window.home.welcome.isHidden())
-        self.window.home.set_key_present(True)
-        self.assertTrue(self.window.home.welcome.isHidden())
-        self.window.home.set_key_present(False)
-        self.assertFalse(self.window.home.welcome.isHidden())
+    def test_key_entry_only_exists_in_settings(self) -> None:
+        from PySide6.QtWidgets import QAbstractButton, QLabel, QLineEdit
+
+        for page in (self.window.home, self.window.book_page, self.window.progress_page, self.window.done_page):
+            texts = [w.text().casefold() for t in (QAbstractButton, QLabel) for w in page.findChildren(t)]
+            self.assertFalse(any('добавить ключ' in s or 'демо-режим' in s for s in texts))
+            self.assertFalse(any(w.echoMode() == QLineEdit.Password for w in page.findChildren(QLineEdit)))
+        self.assertTrue(any('настройки' in w.text().casefold() for w in self.window.home.findChildren(QAbstractButton)))
 
     def test_window_has_icon(self) -> None:
         self.assertFalse(self.window.windowIcon().isNull())
@@ -164,13 +166,12 @@ class GuiSmokeTest(unittest.TestCase):
         theme.set_mode(False)
         self.app.setStyleSheet(theme.qss())
 
-    def test_recents_are_collapsed_by_default(self) -> None:
+    def test_recents_expose_imported_file(self) -> None:
         panel = self.window.home.recents
         panel.set_recents([self.source])
-
-        self.assertEqual(panel.body.maximumHeight(), 0)
-        self.assertGreater(panel._target_height(), 0)
-        self.assertIn("1", panel.header.text())
+        texts = [panel.list.item(i).text() for i in range(panel.list.count())]
+        self.assertTrue(any(os.path.basename(self.source) in text for text in texts))
+        self.assertGreater(panel.body.maximumHeight(), 0)
 
     def test_settings_have_theme_and_no_jobs(self) -> None:
         from bt.gui.app import SettingsDialog

@@ -17,7 +17,7 @@ from ..epubbuild import build_epub
 from ..extract import extract
 from ..glossary import Glossary
 from ..importers import import_book
-from ..llm import LLMClient, LLMConfig, MockClient, MockReviewer
+from ..llm import LLMClient, LLMConfig
 from ..model import Book
 from ..quality import Issue
 from ..review import ReviewOptions, Reviewer
@@ -36,8 +36,14 @@ class RunOutcome:
     applied: int = 0
     issues: list[Issue] = field(default_factory=list)
     cost: float = 0.0
-    demo: bool = False
     warnings: list[str] = field(default_factory=list)
+
+
+def _model_client(settings: Settings) -> LLMClient:
+    if not settings.can_translate:
+        raise ValueError("Укажите ключ доступа к сервису в настройках.")
+    return LLMClient(LLMConfig(base_url=settings.base_url, api_key=settings.api_key,
+                               model=settings.effective_model()))
 
 
 class ImportWorker(QThread):
@@ -102,15 +108,7 @@ class GlossaryWorker(QThread):
 
     def run(self) -> None:
         try:
-            client = None
-            if self.settings.has_key:
-                client = LLMClient(
-                    LLMConfig(
-                        base_url=self.settings.base_url,
-                        api_key=self.settings.api_key,
-                        model=self.settings.effective_model(),
-                    )
-                )
+            client = _model_client(self.settings)
             result = extract(self.book, client=client, limit=120)
             self.done.emit(result.profile, result.glossary)
         except Exception as exc:
@@ -133,7 +131,6 @@ class RunWorker(QThread):
         settings: Settings,
         glossary: Glossary | None,
         out_path: str,
-        demo: bool,
         cache_dir: str,
         profile: dict[str, str] | None = None,
         parent=None,
@@ -143,7 +140,6 @@ class RunWorker(QThread):
         self.settings = settings
         self.glossary = glossary or Glossary()
         self.out_path = out_path
-        self.demo = demo
         self.cache_dir = cache_dir
         self.profile = profile or {}
         self.blocks_cache: dict[str, str] = {}
@@ -157,20 +153,12 @@ class RunWorker(QThread):
 
     def run(self) -> None:
         started = time.time()
-        demo = self.demo or not self.settings.has_key
-        client = MockClient() if demo else LLMClient(
-            LLMConfig(
-                base_url=self.settings.base_url,
-                api_key=self.settings.api_key,
-                model=self.settings.effective_model(),
-            )
-        )
-        model = "mock" if demo else self.settings.effective_model()
-
         try:
+            client = _model_client(self.settings)
+            model = self.settings.effective_model()
             # Глоссарий собирает сама модель: пользователю не нужно ничего заполнять.
             profile = dict(self.profile)
-            if not demo and not len(self.glossary):
+            if not len(self.glossary):
                 self.phase.emit("glossary")
                 try:
                     extraction = extract(self.book, client=client, limit=120)
@@ -204,7 +192,7 @@ class RunWorker(QThread):
             if self.settings.needs_review:
                 self.phase.emit("review")
                 reviewer = Reviewer(
-                    MockReviewer() if demo else client,
+                    client,
                     glossary=self.glossary,
                     options=ReviewOptions(
                         jobs=self.settings.jobs,
@@ -259,7 +247,6 @@ class RunWorker(QThread):
                     applied=applied,
                     issues=result.issues,
                     cost=result.usage.cost(model),
-                    demo=demo,
                     warnings=warnings,
                 )
             )

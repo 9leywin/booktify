@@ -13,7 +13,7 @@ from .epubbuild import build_epub
 from .extract import extract
 from .glossary import Glossary
 from .importers import import_book
-from .llm import LLMClient, LLMConfig, MockClient, MockReviewer
+from .llm import LLMClient, LLMConfig, is_local_endpoint
 from .review import ReviewOptions, Reviewer
 from .surgery import build_epub_surgery
 from .translate import TranslationOptions, Translator
@@ -47,7 +47,6 @@ def main(argv: list[str] | None = None) -> int:
     p_tr = sub.add_parser("translate", help="перевести книгу через API модели")
     p_tr.add_argument("path")
     p_tr.add_argument("--out", help="куда собрать EPUB")
-    p_tr.add_argument("--mock", action="store_true", help="без сети: пометить текст вместо перевода")
     p_tr.add_argument("--api-key", default=os.environ.get("BT_API_KEY", ""))
     p_tr.add_argument("--model", default="deepseek-flash")
     p_tr.add_argument("--base-url", default=os.environ.get("BT_BASE_URL", "https://api.deepseek.com"))
@@ -63,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
     p_gl.add_argument("path")
     p_gl.add_argument("--out", required=True)
     p_gl.add_argument("--existing", help="уже готовый глоссарий (JSON или markdown)")
-    p_gl.add_argument("--mock", action="store_true", help="только кандидаты, без модели")
+    p_gl.add_argument("--candidates-only", action="store_true", help="только кандидаты, без модели")
     p_gl.add_argument("--api-key", default=os.environ.get("BT_API_KEY", ""))
     p_gl.add_argument("--model", default="deepseek-flash")
     p_gl.add_argument("--base-url", default=os.environ.get("BT_BASE_URL", "https://api.deepseek.com"))
@@ -144,11 +143,11 @@ def main(argv: list[str] | None = None) -> int:
 def _run_glossary(args, book) -> int:
     existing = Glossary.load(args.existing) if args.existing else None
     client = None
-    if not args.mock:
-        if not args.api_key:
+    if not args.candidates_only:
+        if not args.api_key.strip() and not is_local_endpoint(args.base_url):
             print(
                 "Для глоссария с моделью нужен ключ (--api-key или BT_API_KEY).\n"
-                "Без ключа: bt glossary book.fb2 --mock --out glossary.json",
+                "Без ключа: bt glossary book.fb2 --candidates-only --out glossary.json",
                 file=sys.stderr,
             )
             return 2
@@ -174,21 +173,11 @@ def _run_glossary(args, book) -> int:
 
 
 def _run_translate(args, book) -> int:
-    if args.mock:
-        client = MockClient()
-        model = "mock"
-    else:
-        if not args.api_key:
-            print(
-                "Нужен ключ доступа к модели. Передайте --api-key или переменную BT_API_KEY.\n"
-                "Без ключа можно проверить конвейер: bt translate book.fb2 --mock --out out.epub",
-                file=sys.stderr,
-            )
-            return 2
-        client = LLMClient(
-            LLMConfig(base_url=args.base_url, api_key=args.api_key, model=args.model)
-        )
-        model = args.model
+    if not args.api_key.strip() and not is_local_endpoint(args.base_url):
+        print("Нужен ключ доступа к модели (--api-key или BT_API_KEY).", file=sys.stderr)
+        return 2
+    client = LLMClient(LLMConfig(base_url=args.base_url, api_key=args.api_key, model=args.model))
+    model = args.model
 
     glossary = Glossary.load(args.glossary) if args.glossary else Glossary()
     if len(glossary):
@@ -238,7 +227,6 @@ def _run_translate(args, book) -> int:
 
     if args.review:
         print("\nРедактура...")
-        review_client = MockReviewer() if args.mock else client
         review_state = {"step": -1}
 
         def review_progress(done: int, total: int, cached: int) -> None:
@@ -249,7 +237,7 @@ def _run_translate(args, book) -> int:
                 print(f"  {done}/{total} — {percent}%  (из кэша: {cached})")
 
         reviewer = Reviewer(
-            review_client,
+            client,
             glossary=glossary,
             options=ReviewOptions(jobs=args.jobs, cache_dir=args.cache, profile=options.profile),
             progress=review_progress,

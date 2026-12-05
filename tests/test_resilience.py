@@ -6,7 +6,8 @@ import unittest
 
 from bt.chunker import Chunk
 from bt.importers import import_book
-from bt.llm import LLMResponse, MockClient, Usage
+from bt.llm import LLMResponse, Usage
+from tests.model_doubles import MockClient
 from bt.model import Block
 from bt.translate import (
     TranslationOptions,

@@ -55,7 +55,9 @@ def fetch_models(
 ) -> list[str]:
     """Возвращает доступные модели. Бросает PermissionError на неверный ключ."""
     url = base_url.rstrip("/") + "/models"
-    headers = {"Authorization": f"Bearer {api_key}", "Accept": "application/json"}
+    headers = {"Accept": "application/json"}
+    if api_key.strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
     data = (transport or _http_get)(url, headers, timeout)
     items = data.get("data") if isinstance(data, dict) else None
     if not isinstance(items, list):

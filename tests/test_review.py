@@ -6,7 +6,7 @@ import zipfile
 from bt.chunker import Chunk
 from bt.epubbuild import build_epub, validate_epub
 from bt.importers import import_book
-from bt.llm import MockClient, MockReviewer
+from tests.model_doubles import MockClient, MockReviewer
 from bt.model import Block
 from bt.review import Reviewer, ReviewOptions, _apply_edits
 from bt.translate import TranslationOptions, Translator

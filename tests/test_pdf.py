@@ -10,7 +10,7 @@ except ImportError:  # pragma: no cover - зависит от окружения
 
 from bt.epubbuild import build_epub, validate_epub
 from bt.importers.pdf import import_pdf
-from bt.llm import MockClient
+from tests.model_doubles import MockClient
 from bt.translate import TranslationOptions, Translator
 from tests.test_importers import work_dir
 

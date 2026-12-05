@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QFileDialog,
+    QFormLayout,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -36,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__, applog, diagnostics
 from ..config import MODELS, PROVIDERS, QUALITY, Settings, config_dir
+from ..llm import is_local_endpoint
 from ..model import Book
 from . import theme
 from .widgets import CoverView, DropZone, ProgressRing, RecentsPanel, human_size
@@ -73,6 +75,27 @@ def _install_excepthook() -> None:
     sys.excepthook = hook
 
 
+def console_header(layout, control=None):
+    row = QHBoxLayout()
+    brand = QLabel("Booktify")
+    brand.setObjectName("Title")
+    row.addWidget(brand)
+    if control is not None:
+        row.addWidget(control)
+    row.addStretch()
+    layout.addLayout(row)
+
+
+def display_bay(layout, stretch=0):
+    frame = QFrame()
+    frame.setObjectName("LCD")
+    column = QVBoxLayout(frame)
+    column.setContentsMargins(24, 20, 24, 20)
+    column.setSpacing(10)
+    layout.addWidget(frame, stretch)
+    return column
+
+
 # --------------------------------------------------------------------- экраны
 
 
@@ -104,25 +127,6 @@ class HomePage(QWidget):
         header.addWidget(settings)
         layout.addLayout(header)
 
-        subtitle = QLabel("Переводим книги целиком — от первой страницы до последней.")
-        subtitle.setObjectName("Subtitle")
-        layout.addWidget(subtitle)
-
-        self.welcome = QFrame()
-        self.welcome.setObjectName("Card")
-        welcome_layout = QHBoxLayout(self.welcome)
-        welcome_layout.setContentsMargins(18, 14, 18, 14)
-        welcome_text = QLabel(
-            "Чтобы переводить по-настоящему, добавь ключ доступа. Без него включён демо-режим."
-        )
-        welcome_text.setWordWrap(True)
-        welcome_layout.addWidget(welcome_text, stretch=1)
-        welcome_button = QPushButton("Добавить ключ")
-        welcome_button.clicked.connect(self.settingsRequested)
-        welcome_layout.addWidget(welcome_button)
-        self.welcome.setVisible(False)
-        layout.addWidget(self.welcome)
-
         self.drop = DropZone()
         self.drop.fileChosen.connect(self.fileChosen)
         layout.addWidget(self.drop, stretch=1)
@@ -131,18 +135,10 @@ class HomePage(QWidget):
         self.recents.fileChosen.connect(self.fileChosen)
         layout.addWidget(self.recents)
 
-        hint = QLabel("Файлы никуда не отправляются, кроме сервиса перевода. Ключ хранится на этом компьютере.")
-        hint.setObjectName("Stat")
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-
         self.set_recents([])
 
     def set_recents(self, paths: list[str]) -> None:
         self.recents.set_recents(paths)
-
-    def set_key_present(self, present: bool) -> None:
-        self.welcome.setVisible(not present)
 
 
 class BookPage(QWidget):
@@ -160,7 +156,7 @@ class BookPage(QWidget):
         back = QPushButton("← Назад")
         back.setObjectName("Quiet")
         back.clicked.connect(self.backRequested)
-        layout.addWidget(back, alignment=Qt.AlignLeft)
+        console_header(layout, back)
 
         card = QFrame()
         card.setObjectName("Card")
@@ -187,8 +183,8 @@ class BookPage(QWidget):
         info.addWidget(self.stats)
 
         self.estimate = QLabel("")
-        self.estimate.setObjectName("Stat")
-        info.addWidget(self.estimate)
+        self.estimate.setObjectName("Subtitle")
+
 
         info.addSpacing(8)
         quality_caption = QLabel("Качество")
@@ -201,10 +197,11 @@ class BookPage(QWidget):
         row = QHBoxLayout()
         row.setSpacing(8)
         for key, meta in QUALITY.items():
-            button = QPushButton(f"{meta['title']}\n{meta['hint']}")
+            button = QPushButton(meta["title"])
+            button.setToolTip(meta["hint"])
             button.setObjectName("Segment")
             button.setCheckable(True)
-            button.setFocusPolicy(Qt.NoFocus)
+            button.setFocusPolicy(Qt.StrongFocus)
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             button.clicked.connect(lambda _=False, k=key: self._choose_quality(k))
             group.addButton(button)
@@ -214,7 +211,7 @@ class BookPage(QWidget):
 
         self.output_hint = QLabel("")
         self.output_hint.setObjectName("Stat")
-        info.addWidget(self.output_hint)
+
 
         info.addStretch()
 
@@ -225,10 +222,14 @@ class BookPage(QWidget):
         self.start.setMinimumWidth(220)
         self.start.clicked.connect(self.startRequested)
         actions.addWidget(self.start)
-        info.addLayout(actions)
+        actions.addStretch()
 
         card_layout.addLayout(info, stretch=1)
         layout.addWidget(card, stretch=1)
+        lcd = display_bay(layout)
+        lcd.addWidget(self.estimate)
+        lcd.addWidget(self.output_hint)
+        layout.addLayout(actions)
 
         self.book: Book | None = None
         self.path = ""
@@ -323,31 +324,36 @@ class ProgressPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(48, 40, 48, 32)
         layout.setSpacing(10)
-        layout.setAlignment(Qt.AlignCenter)
+        console_header(layout)
+        lcd = display_bay(layout, 1)
+        lcd.addStretch(1)
 
         self.title = QLabel("Переводим книгу")
         self.title.setObjectName("H1")
         self.title.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.title)
-
-        self.ring = ProgressRing()
-        layout.addWidget(self.ring, alignment=Qt.AlignCenter)
+        lcd.addWidget(self.title)
 
         self.stage = QLabel("Готовимся…")
         self.stage.setObjectName("Subtitle")
         self.stage.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.stage)
+        lcd.addWidget(self.stage)
 
+        lcd.addSpacing(18)
+        self.ring = ProgressRing()
+        lcd.addWidget(self.ring)
+
+        lcd.addSpacing(10)
         self.counter = QLabel("")
         self.counter.setObjectName("Stat")
         self.counter.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.counter)
+        lcd.addWidget(self.counter)
 
         self.eta = QLabel("")
         self.eta.setObjectName("Stat")
         self.eta.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.eta)
+        lcd.addWidget(self.eta)
 
+        lcd.addStretch(1)
         layout.addSpacing(12)
         row = QHBoxLayout()
         row.addStretch()
@@ -404,59 +410,57 @@ class DonePage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(48, 40, 48, 32)
         layout.setSpacing(12)
-        layout.setAlignment(Qt.AlignCenter)
-
-        icon = QLabel("✅")
-        icon.setStyleSheet("font-size: 64px;")
-        icon.setAlignment(Qt.AlignCenter)
-        layout.addWidget(icon)
+        console_header(layout)
+        lcd = display_bay(layout, 1)
+        lcd.addStretch()
 
         title = QLabel("Книга готова")
         title.setObjectName("H1")
         title.setAlignment(Qt.AlignCenter)
-        layout.addWidget(title)
+        lcd.addWidget(title)
 
         self.filename = QLabel("")
-        self.filename.setObjectName("Subtitle")
+        self.filename.setObjectName("Filename")
         self.filename.setAlignment(Qt.AlignCenter)
         self.filename.setWordWrap(True)
-        layout.addWidget(self.filename)
+        lcd.addWidget(self.filename)
 
         self.details = QLabel("")
         self.details.setObjectName("Stat")
         self.details.setAlignment(Qt.AlignCenter)
-        layout.addWidget(self.details)
+        lcd.addWidget(self.details)
 
         self.folder = QLabel("")
         self.folder.setObjectName("Stat")
         self.folder.setAlignment(Qt.AlignCenter)
         self.folder.setWordWrap(True)
-        layout.addWidget(self.folder)
+        lcd.addWidget(self.folder)
 
         self.note = QLabel("")
         self.note.setObjectName("Stat")
         self.note.setAlignment(Qt.AlignCenter)
         self.note.setWordWrap(True)
-        layout.addWidget(self.note)
+        lcd.addWidget(self.note)
 
+        lcd.addStretch()
         layout.addSpacing(12)
         row = QHBoxLayout()
         row.addStretch()
         open_button = QPushButton("Открыть книгу")
         open_button.setObjectName("Primary")
         open_button.clicked.connect(self.openRequested)
-        row.addWidget(open_button)
+        layout.addWidget(open_button, alignment=Qt.AlignCenter)
 
         folder = QPushButton("Показать в папке")
         folder.clicked.connect(self.folderRequested)
         row.addWidget(folder)
-        row.addStretch()
-        layout.addLayout(row)
 
         again = QPushButton("Ещё одну книгу")
         again.setObjectName("Link")
         again.clicked.connect(self.againRequested)
-        layout.addWidget(again, alignment=Qt.AlignCenter)
+        row.addWidget(again)
+        row.addStretch()
+        layout.addLayout(row)
 
     def set_outcome(self, outcome: RunOutcome) -> None:
         self.filename.setText(os.path.basename(outcome.path))
@@ -466,11 +470,7 @@ class DonePage(QWidget):
             f"правок редактуры: {outcome.applied}  ·  ≈ ${outcome.cost:.2f}"
         )
         self.folder.setText(f"Папка: {os.path.dirname(outcome.path)}")
-        notes = []
-        if outcome.demo:
-            notes.append("Демо-режим: текст помечен, а не переведён. Добавь ключ в настройках.")
-        notes.extend(outcome.warnings[:2])
-        self.note.setText("\n".join(notes))
+        self.note.setText("\n".join(outcome.warnings[:2]))
 
 
 # -------------------------------------------------------------------- диалоги
@@ -482,23 +482,31 @@ class SettingsDialog(QDialog):
         self.settings = settings
         self._models_worker: ModelsWorker | None = None
         self.setWindowTitle("Настройки")
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(560)
+        self.resize(740, 520)
 
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
 
-        layout.addWidget(QLabel("Сервис перевода"))
+        heading = QLabel("Настройки")
+        heading.setObjectName("Title")
+        layout.addWidget(heading)
+        panel = QFrame()
+        panel.setObjectName("Card")
+        form = QFormLayout(panel)
+        form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        form.setContentsMargins(20, 16, 20, 16)
+        form.setSpacing(10)
+        layout.addWidget(panel)
         self.provider = QComboBox()
         self.provider.addItems(list(PROVIDERS))
         self.provider.setCurrentText(settings.provider)
         self.provider.currentTextChanged.connect(self._provider_changed)
-        layout.addWidget(self.provider)
+        form.addRow("Сервис перевода", self.provider)
 
-        layout.addWidget(QLabel("Адрес сервиса"))
         self.base_url = QLineEdit(settings.base_url)
-        layout.addWidget(self.base_url)
+        form.addRow("Адрес сервиса", self.base_url)
 
-        layout.addWidget(QLabel("Ключ доступа"))
         key_row = QHBoxLayout()
         self.api_key = QLineEdit(settings.api_key)
         self.api_key.setEchoMode(QLineEdit.Password)
@@ -509,30 +517,27 @@ class SettingsDialog(QDialog):
         self.show_key.setCheckable(True)
         self.show_key.toggled.connect(self._toggle_key)
         key_row.addWidget(self.show_key)
-        layout.addLayout(key_row)
+        form.addRow("Ключ доступа", key_row)
 
         self.key_status = QLabel("")
         self.key_status.setObjectName("Stat")
         self.key_status.setWordWrap(True)
-        layout.addWidget(self.key_status)
+        form.addRow("", self.key_status)
 
-        layout.addWidget(QLabel("Модель"))
         self.model = QComboBox()
         self.model.setEditable(True)
         self.model.addItems(MODELS.get(settings.provider, ["deepseek-flash"]))
         self.model.setCurrentText(settings.model)
-        layout.addWidget(self.model)
+        form.addRow("Модель", self.model)
 
-        layout.addWidget(QLabel("Тема оформления"))
         self.theme = QComboBox()
         self.theme.addItem("Как в системе", "system")
         self.theme.addItem("Светлая", "light")
         self.theme.addItem("Тёмная", "dark")
         index = self.theme.findData(settings.theme_mode)
         self.theme.setCurrentIndex(max(0, index))
-        layout.addWidget(self.theme)
+        form.addRow("Тема оформления", self.theme)
 
-        layout.addWidget(QLabel("Куда складывать готовые книги"))
         folder_row = QHBoxLayout()
         self.output_dir = QLineEdit(settings.output_dir)
         self.output_dir.setPlaceholderText("рядом с исходным файлом")
@@ -540,7 +545,7 @@ class SettingsDialog(QDialog):
         browse = QPushButton("Выбрать…")
         browse.clicked.connect(self._browse)
         folder_row.addWidget(browse)
-        layout.addLayout(folder_row)
+        form.addRow("Папка для книг", folder_row)
 
         hint_text = (
             "Ключ шифруется средствами Windows и хранится только на этом компьютере.\n"
@@ -555,9 +560,13 @@ class SettingsDialog(QDialog):
         hint = QLabel(hint_text)
         hint.setObjectName("Stat")
         hint.setWordWrap(True)
+        layout.addStretch()
         layout.addWidget(hint)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Ok).setText("Сохранить")
+        buttons.button(QDialogButtonBox.Ok).setObjectName("Primary")
+        buttons.button(QDialogButtonBox.Cancel).setText("Отмена")
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -568,22 +577,24 @@ class SettingsDialog(QDialog):
         self._key_timer.setInterval(600)
         self._key_timer.timeout.connect(self._check_key)
         self.api_key.textChanged.connect(self._schedule_check)
-        if settings.has_key:
+        self.base_url.editingFinished.connect(lambda: self._schedule_check(self.api_key.text()))
+        if settings.can_translate:
             QTimer.singleShot(200, self._check_key)
 
     def _schedule_check(self, text: str) -> None:
         self.key_status.setText("")
-        if len(text.strip()) >= 8:
+        self._key_timer.stop()
+        if text.strip() or is_local_endpoint(self.base_url.text().strip()):
             self._key_timer.start()
 
     def _check_key(self) -> None:
         key = self.api_key.text().strip()
-        if len(key) < 8:
+        if not key and not is_local_endpoint(self.base_url.text().strip()):
             return
         if self._models_worker is not None and self._models_worker.isRunning():
             return
 
-        self.key_status.setText("Проверяем ключ и загружаем модели…")
+        self.key_status.setText("Загружаем список моделей…")
         self.model.setEnabled(False)
         self._models_worker = ModelsWorker(self.base_url.text().strip(), key, self)
         self._models_worker.done.connect(self._models_loaded)
@@ -600,7 +611,8 @@ class SettingsDialog(QDialog):
             self.model.insertItem(0, current)
         self.model.setCurrentText(current if current else models[0])
         self.model.blockSignals(False)
-        self.key_status.setText(f"Ключ работает · доступно моделей: {len(models)}")
+        status = "Сервис доступен" if is_local_endpoint(self.base_url.text().strip()) else "Ключ работает"
+        self.key_status.setText(f"{status} · доступно моделей: {len(models)}")
         self.key_status.setStyleSheet(f"color: {theme.SUCCESS};")
         self._models_worker = None
 
@@ -623,7 +635,7 @@ class SettingsDialog(QDialog):
         self.model.clear()
         self.model.addItems(models)
         self.model.setCurrentText(models[0])
-        if self.api_key.text().strip():
+        if self.api_key.text().strip() or is_local_endpoint(self.base_url.text().strip()):
             self._key_timer.start()
 
     def _toggle_key(self, shown: bool) -> None:
@@ -709,7 +721,6 @@ class MainWindow(QMainWindow):
         self.import_watchdog.timeout.connect(self._import_slow)
 
         self.home.set_recents(self.settings.recent)
-        self.home.set_key_present(self.settings.has_key)
         self.show_home()
 
     # ---------------------------------------------------------------- экраны
@@ -805,29 +816,21 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ запуск
 
-    def start_translation(self, confirm_demo: bool = True) -> None:
+    def start_translation(self) -> None:
         if not self.current_book:
             return
+        if self.run_worker and self.run_worker.isRunning():
+            return
+        if not self.settings.can_translate:
+            self.open_settings(required=True)
+            # Saving settings is not consent to start a paid translation.
+            return
         out_path = self._output_path()
-        demo = not self.settings.has_key
-
-        if demo and confirm_demo:
-            answer = QMessageBox.question(
-                self,
-                "Ключ не задан",
-                "Ключа доступа нет, поэтому включён демо-режим: текст будет помечен, "
-                "а не переведён.\n\nПродолжить демонстрацию?",
-                QMessageBox.Yes | QMessageBox.No,
-            )
-            if answer != QMessageBox.Yes:
-                self.open_settings()
-                return
-
         self.progress_page.start(self.current_book.meta.title)
         self.show_progress()
         applog.log(
             f"старт перевода: режим {self.settings.quality}, модель "
-            f"{'демо' if demo else self.settings.effective_model()}, файл {out_path}"
+            f"{self.settings.effective_model()}, файл {out_path}"
         )
 
         self.run_worker = RunWorker(
@@ -835,7 +838,6 @@ class MainWindow(QMainWindow):
             settings=self.settings,
             glossary=None,
             out_path=out_path,
-            demo=demo,
             cache_dir=default_cache_dir(),
         )
         self._started_at = 0.0
@@ -889,15 +891,17 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ прочее
 
-    def open_settings(self) -> None:
+    def open_settings(self, *, required: bool = False) -> None:
         dialog = SettingsDialog(self.settings, self)
+        if required:
+            dialog.key_status.setText("Для перевода этим сервисом нужен ключ доступа.")
+            dialog.api_key.setFocus()
         if dialog.exec() == QDialog.Accepted:
             try:
                 self.settings = dialog.apply()
             except Exception:
                 applog.log_exception("не удалось применить настройки")
                 return
-            self.home.set_key_present(self.settings.has_key)
             self.apply_theme()
             if self.current_book:
                 self.book_page.set_book(self.current_book, self.current_path, self.settings)

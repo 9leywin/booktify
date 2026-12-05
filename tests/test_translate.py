@@ -6,7 +6,7 @@ import zipfile
 from bt.epubbuild import build_epub, validate_epub
 from bt.glossary import Glossary, Term
 from bt.importers import import_book
-from bt.llm import MockClient
+from tests.model_doubles import MockClient
 from bt.translate import TranslationOptions, Translator
 from tests import fixtures
 from tests.test_importers import work_dir

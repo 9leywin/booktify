@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "book-translator"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Перевод книг с английского на русский через API модели"
 requires-python = ">=3.10"
 dependencies = [
@@ -20,6 +20,9 @@ dev = ["pytest>=8.0"]
 [project.scripts]
 bt = "bt.cli:main"
 bt-gui = "bt.gui.app:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "bt.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["bt*"]
