@@ -75,15 +75,45 @@ def _install_excepthook() -> None:
     sys.excepthook = hook
 
 
-def console_header(layout, control=None):
-    row = QHBoxLayout()
-    brand = QLabel("Booktify")
-    brand.setObjectName("Title")
-    row.addWidget(brand)
-    if control is not None:
-        row.addWidget(control)
-    row.addStretch()
-    layout.addLayout(row)
+#: Боковое поле корпуса и зазор между панелями — по пропорциям референса.
+MARGIN_X = 32
+GAP = 20
+
+
+class ConsoleHeader(QFrame):
+    """Верхняя полоса прибора: бренд, волосяной разделитель и одна кнопка."""
+
+    def __init__(self, action: QWidget | None = None, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Header")
+        self.setFixedHeight(68)
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(MARGIN_X, 0, MARGIN_X, 0)
+        row.setSpacing(18)
+
+        brand = QLabel("Booktify")
+        brand.setObjectName("Brand")
+        row.addWidget(brand)
+
+        rule = QFrame()
+        rule.setObjectName("HeaderRule")
+        rule.setFixedWidth(1)
+        rule.setFixedHeight(34)
+        row.addWidget(rule)
+
+        if action is not None:
+            row.addWidget(action)
+        row.addStretch()
+
+
+def page_body(layout) -> QVBoxLayout:
+    """Тело экрана под шапкой: общие поля и зазор между панелями."""
+    body = QVBoxLayout()
+    body.setContentsMargins(MARGIN_X, GAP + 2, MARGIN_X, 28)
+    body.setSpacing(GAP)
+    layout.addLayout(body, 1)
+    return body
 
 
 def display_bay(layout, stretch=0):
@@ -96,6 +126,19 @@ def display_bay(layout, stretch=0):
     return column
 
 
+def gear_button(text: str, slot) -> QPushButton:
+    button = QPushButton(f" {text}")
+    button.setObjectName("Quiet")
+    button.setCursor(Qt.PointingHandCursor)
+    gear = QIcon(resource_path("assets", "gear.png"))
+    if not gear.isNull():
+        button.setIcon(gear)
+        button.setIconSize(QSize(18, 18))
+    button.clicked.connect(slot)
+    return button
+
+
+
 # --------------------------------------------------------------------- экраны
 
 
@@ -106,34 +149,23 @@ class HomePage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Page")
+        self.setFocusPolicy(Qt.StrongFocus)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(48, 32, 48, 32)
-        layout.setSpacing(18)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        header = QHBoxLayout()
-        title = QLabel("Booktify")
-        title.setObjectName("Title")
-        header.addWidget(title)
-        header.addStretch()
-        settings = QPushButton(" Настройки")
-        settings.setObjectName("Pill")
-        settings.setCursor(Qt.PointingHandCursor)
-        settings.setToolTip("Сервис, ключ и папка для готовых книг")
-        gear = QIcon(resource_path("assets", "gear.png"))
-        if not gear.isNull():
-            settings.setIcon(gear)
-            settings.setIconSize(QSize(18, 18))
-        settings.clicked.connect(self.settingsRequested)
-        header.addWidget(settings)
-        layout.addLayout(header)
+        self.settings_button = gear_button("Настройки", self.settingsRequested)
+        self.settings_button.setToolTip("Сервис, ключ и папка для готовых книг")
+        layout.addWidget(ConsoleHeader(self.settings_button))
 
+        body = page_body(layout)
         self.drop = DropZone()
         self.drop.fileChosen.connect(self.fileChosen)
-        layout.addWidget(self.drop, stretch=1)
+        body.addWidget(self.drop, stretch=488)
 
         self.recents = RecentsPanel()
         self.recents.fileChosen.connect(self.fileChosen)
-        layout.addWidget(self.recents)
+        body.addWidget(self.recents, stretch=210)
 
         self.set_recents([])
 
@@ -149,26 +181,31 @@ class BookPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Page")
+        self.setFocusPolicy(Qt.StrongFocus)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(48, 28, 48, 32)
-        layout.setSpacing(16)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
         back = QPushButton("← Назад")
         back.setObjectName("Quiet")
+        back.setCursor(Qt.PointingHandCursor)
         back.clicked.connect(self.backRequested)
-        console_header(layout, back)
+        layout.addWidget(ConsoleHeader(back))
+
+        body = page_body(layout)
 
         card = QFrame()
         card.setObjectName("Card")
+        card.setMinimumHeight(300)
         card_layout = QHBoxLayout(card)
-        card_layout.setContentsMargins(24, 24, 24, 24)
-        card_layout.setSpacing(24)
+        card_layout.setContentsMargins(24, 6, 24, 6)
+        card_layout.setSpacing(28)
 
         self.cover = CoverView()
-        card_layout.addWidget(self.cover, alignment=Qt.AlignTop)
+        card_layout.addWidget(self.cover, alignment=Qt.AlignVCenter)
 
         info = QVBoxLayout()
-        info.setSpacing(8)
+        info.setSpacing(6)
         self.title = QLabel("")
         self.title.setObjectName("H1")
         self.title.setWordWrap(True)
@@ -182,26 +219,25 @@ class BookPage(QWidget):
         self.stats.setObjectName("Stat")
         info.addWidget(self.stats)
 
-        self.estimate = QLabel("")
-        self.estimate.setObjectName("Subtitle")
+        info.addStretch(1)
 
-
-        info.addSpacing(8)
         quality_caption = QLabel("Качество")
-        quality_caption.setObjectName("Stat")
+        quality_caption.setObjectName("Filename")
         info.addWidget(quality_caption)
+        info.addSpacing(4)
 
         self.segments: dict[str, QPushButton] = {}
         group = QButtonGroup(self)
         group.setExclusive(True)
         row = QHBoxLayout()
-        row.setSpacing(8)
+        row.setSpacing(10)
         for key, meta in QUALITY.items():
             button = QPushButton(meta["title"])
             button.setToolTip(meta["hint"])
             button.setObjectName("Segment")
             button.setCheckable(True)
             button.setFocusPolicy(Qt.StrongFocus)
+            button.setMinimumHeight(48)
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             button.clicked.connect(lambda _=False, k=key: self._choose_quality(k))
             group.addButton(button)
@@ -209,27 +245,31 @@ class BookPage(QWidget):
             row.addWidget(button)
         info.addLayout(row)
 
+        self.estimate = QLabel("")
+        self.estimate.setObjectName("Stat")
         self.output_hint = QLabel("")
         self.output_hint.setObjectName("Stat")
+        info.addStretch(1)
+        card_layout.addLayout(info, stretch=1)
+        body.addWidget(card, stretch=470)
 
-
-        info.addStretch()
+        lcd = display_bay(body, 120)
+        lcd.setContentsMargins(26, 16, 26, 16)
+        lcd.setSpacing(4)
+        self.estimate.setObjectName("Filename")
+        lcd.addWidget(self.estimate)
+        lcd.addWidget(self.output_hint)
 
         actions = QHBoxLayout()
         actions.addStretch()
         self.start = QPushButton("Перевести")
         self.start.setObjectName("Primary")
-        self.start.setMinimumWidth(220)
+        self.start.setMinimumWidth(280)
+        self.start.setMinimumHeight(52)
         self.start.clicked.connect(self.startRequested)
         actions.addWidget(self.start)
         actions.addStretch()
-
-        card_layout.addLayout(info, stretch=1)
-        layout.addWidget(card, stretch=1)
-        lcd = display_bay(layout)
-        lcd.addWidget(self.estimate)
-        lcd.addWidget(self.output_hint)
-        layout.addLayout(actions)
+        body.addLayout(actions)
 
         self.book: Book | None = None
         self.path = ""
@@ -310,6 +350,7 @@ def plural(number: int, one: str, few: str, many: str) -> str:
 
 class ProgressPage(QWidget):
     cancelRequested = Signal()
+    settingsRequested = Signal()
 
     #: Этап → (подпись, начало в процентах, сколько процентов занимает).
     PHASES = {
@@ -321,50 +362,82 @@ class ProgressPage(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Page")
+        self.setFocusPolicy(Qt.StrongFocus)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(48, 40, 48, 32)
-        layout.setSpacing(10)
-        console_header(layout)
-        lcd = display_bay(layout, 1)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(ConsoleHeader(gear_button("Настройки", self.settingsRequested)))
+
+        body = page_body(layout)
+        lcd = display_bay(body, 1)
+        lcd.setContentsMargins(30, 22, 30, 20)
+        lcd.setSpacing(6)
         lcd.addStretch(1)
 
         self.title = QLabel("Переводим книгу")
-        self.title.setObjectName("H1")
+        self.title.setObjectName("Display")
         self.title.setAlignment(Qt.AlignCenter)
+        self.title.setWordWrap(True)
         lcd.addWidget(self.title)
 
+        lcd.addSpacing(8)
         self.stage = QLabel("Готовимся…")
         self.stage.setObjectName("Subtitle")
         self.stage.setAlignment(Qt.AlignCenter)
         lcd.addWidget(self.stage)
 
-        lcd.addSpacing(18)
+        lcd.addStretch(3)
         self.ring = ProgressRing()
         lcd.addWidget(self.ring)
 
-        lcd.addSpacing(10)
+        lcd.addStretch(3)
+        divider = QFrame()
+        divider.setObjectName("HeaderRule")
+        divider.setFixedHeight(1)
+        lcd.addWidget(divider)
+
+        lcd.addSpacing(14)
+        stats = QHBoxLayout()
+        stats.setSpacing(18)
         self.counter = QLabel("")
         self.counter.setObjectName("Stat")
-        self.counter.setAlignment(Qt.AlignCenter)
-        lcd.addWidget(self.counter)
+        stats.addWidget(self.counter, stretch=1)
+
+        stats.addWidget(self._stat_divider())
 
         self.eta = QLabel("")
         self.eta.setObjectName("Stat")
-        self.eta.setAlignment(Qt.AlignCenter)
-        lcd.addWidget(self.eta)
+        stats.addWidget(self.eta, stretch=1)
 
-        lcd.addStretch(1)
-        layout.addSpacing(12)
-        row = QHBoxLayout()
-        row.addStretch()
+        stats.addWidget(self._stat_divider())
+
+        self.cached = QLabel("")
+        self.cached.setObjectName("Stat")
+        stats.addWidget(self.cached, stretch=1)
+        lcd.addLayout(stats)
+
+        lcd.addStretch(2)
+
+        actions = QHBoxLayout()
+        actions.addStretch()
         self.cancel = QPushButton("Отменить")
+        self.cancel.setMinimumHeight(46)
+        self.cancel.setMinimumWidth(190)
         self.cancel.clicked.connect(self.cancelRequested)
-        row.addWidget(self.cancel)
-        row.addStretch()
-        layout.addLayout(row)
+        actions.addWidget(self.cancel)
+        actions.addStretch()
+        body.addLayout(actions)
 
         self._base = 0
         self._weight = 100
+
+    @staticmethod
+    def _stat_divider() -> QFrame:
+        divider = QFrame()
+        divider.setObjectName("HeaderRule")
+        divider.setFixedWidth(1)
+        divider.setFixedHeight(26)
+        return divider
 
     def start(self, title: str) -> None:
         short = title if len(title) <= 46 else title[:43].rstrip() + "…"
@@ -374,6 +447,7 @@ class ProgressPage(QWidget):
         self.stage.setText("Готовимся…")
         self.counter.setText("")
         self.eta.setText("")
+        self.cached.setText("")
         self._base, self._weight = 0, 100
 
     def set_phase(self, key: str) -> None:
@@ -385,15 +459,18 @@ class ProgressPage(QWidget):
         title, base, weight = self.PHASES.get(key, ("Работаем…", 0, 100))
         self.stage.setText(title)
         self.counter.setText("")
+        self.eta.setText("")
+        self.cached.setText("")
         self._base, self._weight = base, weight
 
     def update_progress(self, done: int, total: int, cached: int, seconds: float) -> None:
         share = (done / total) if total else 0
         self.ring.set_value(int(self._base + self._weight * share))
-        self.counter.setText(f"фрагмент {done} из {total}")
+        self.counter.setText(f"Фрагмент {done} из {total}")
+        self.cached.setText(f"Из кэша: {cached}")
         if done > 0:
             remain = seconds / done * (total - done)
-            self.eta.setText(f"в этом этапе ≈ {max(1, round(remain / 60))} мин  ·  из кэша: {cached}")
+            self.eta.setText(f"Осталось ≈ {max(1, round(remain / 60))} мин")
 
     def set_stage(self, text: str) -> None:
         self.stage.setText(text)
@@ -403,32 +480,34 @@ class DonePage(QWidget):
     openRequested = Signal()
     folderRequested = Signal()
     againRequested = Signal()
+    settingsRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Page")
+        self.setFocusPolicy(Qt.StrongFocus)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(48, 40, 48, 32)
-        layout.setSpacing(12)
-        console_header(layout)
-        lcd = display_bay(layout, 1)
-        lcd.addStretch()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(ConsoleHeader(gear_button("Настройки", self.settingsRequested)))
+
+        body = page_body(layout)
+        lcd = display_bay(body, 1)
+        lcd.setContentsMargins(30, 22, 30, 20)
+        lcd.setSpacing(6)
+        lcd.addStretch(2)
 
         title = QLabel("Книга готова")
-        title.setObjectName("H1")
+        title.setObjectName("Display")
         title.setAlignment(Qt.AlignCenter)
         lcd.addWidget(title)
 
+        lcd.addSpacing(18)
         self.filename = QLabel("")
         self.filename.setObjectName("Filename")
         self.filename.setAlignment(Qt.AlignCenter)
         self.filename.setWordWrap(True)
         lcd.addWidget(self.filename)
-
-        self.details = QLabel("")
-        self.details.setObjectName("Stat")
-        self.details.setAlignment(Qt.AlignCenter)
-        lcd.addWidget(self.details)
 
         self.folder = QLabel("")
         self.folder.setObjectName("Stat")
@@ -436,31 +515,54 @@ class DonePage(QWidget):
         self.folder.setWordWrap(True)
         lcd.addWidget(self.folder)
 
+        lcd.addStretch(3)
+        rule = QFrame()
+        rule.setObjectName("HeaderRule")
+        rule.setFixedHeight(1)
+        lcd.addWidget(rule)
+
+        lcd.addSpacing(16)
+        self.details = QLabel("")
+        self.details.setObjectName("Stat")
+        self.details.setAlignment(Qt.AlignCenter)
+        lcd.addWidget(self.details)
+
         self.note = QLabel("")
         self.note.setObjectName("Stat")
         self.note.setAlignment(Qt.AlignCenter)
         self.note.setWordWrap(True)
         lcd.addWidget(self.note)
 
-        lcd.addStretch()
-        layout.addSpacing(12)
+        lcd.addStretch(2)
+
         row = QHBoxLayout()
         row.addStretch()
         open_button = QPushButton("Открыть книгу")
         open_button.setObjectName("Primary")
+        open_button.setMinimumHeight(52)
+        open_button.setMinimumWidth(300)
         open_button.clicked.connect(self.openRequested)
-        layout.addWidget(open_button, alignment=Qt.AlignCenter)
+        row.addWidget(open_button)
+        row.addStretch()
+        body.addLayout(row)
 
+        secondary = QHBoxLayout()
+        secondary.setSpacing(12)
+        secondary.addStretch()
         folder = QPushButton("Показать в папке")
+        folder.setMinimumHeight(44)
+        folder.setMinimumWidth(200)
         folder.clicked.connect(self.folderRequested)
-        row.addWidget(folder)
+        secondary.addWidget(folder)
 
         again = QPushButton("Ещё одну книгу")
-        again.setObjectName("Link")
+        again.setObjectName("Quiet")
+        again.setMinimumHeight(44)
+        again.setMinimumWidth(180)
         again.clicked.connect(self.againRequested)
-        row.addWidget(again)
-        row.addStretch()
-        layout.addLayout(row)
+        secondary.addWidget(again)
+        secondary.addStretch()
+        body.addLayout(secondary)
 
     def set_outcome(self, outcome: RunOutcome) -> None:
         self.filename.setText(os.path.basename(outcome.path))
@@ -482,42 +584,49 @@ class SettingsDialog(QDialog):
         self.settings = settings
         self._models_worker: ModelsWorker | None = None
         self.setWindowTitle("Настройки")
-        self.setMinimumWidth(560)
-        self.resize(740, 520)
+        self.setMinimumSize(860, 640)
+        self.resize(1000, 700)
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(12)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(ConsoleHeader(self._header_title()))
 
-        heading = QLabel("Настройки")
-        heading.setObjectName("Title")
-        layout.addWidget(heading)
+        body = page_body(layout)
         panel = QFrame()
         panel.setObjectName("Card")
+        panel.setMinimumHeight(320)
         form = QFormLayout(panel)
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        form.setContentsMargins(20, 16, 20, 16)
-        form.setSpacing(10)
-        layout.addWidget(panel)
+        form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        form.setHorizontalSpacing(24)
+        form.setVerticalSpacing(12)
+        form.setContentsMargins(26, 12, 26, 12)
+        body.addWidget(panel, stretch=1)
         self.provider = QComboBox()
         self.provider.addItems(list(PROVIDERS))
         self.provider.setCurrentText(settings.provider)
+        self.provider.setMinimumHeight(34)
         self.provider.currentTextChanged.connect(self._provider_changed)
-        form.addRow("Сервис перевода", self.provider)
+        form.addRow(self._field_label("Сервис перевода"), self.provider)
 
         self.base_url = QLineEdit(settings.base_url)
-        form.addRow("Адрес сервиса", self.base_url)
+        self.base_url.setMinimumHeight(34)
+        form.addRow(self._field_label("Адрес сервиса"), self.base_url)
 
         key_row = QHBoxLayout()
         self.api_key = QLineEdit(settings.api_key)
         self.api_key.setEchoMode(QLineEdit.Password)
         self.api_key.setPlaceholderText("вставь ключ из личного кабинета сервиса")
+        self.api_key.setMinimumHeight(34)
         key_row.addWidget(self.api_key, stretch=1)
         self.show_key = QPushButton("Показать")
         self.show_key.setObjectName("Link")
+        self.show_key.setMinimumHeight(34)
         self.show_key.setCheckable(True)
         self.show_key.toggled.connect(self._toggle_key)
         key_row.addWidget(self.show_key)
-        form.addRow("Ключ доступа", key_row)
+        form.addRow(self._field_label("Ключ доступа"), key_row)
 
         self.key_status = QLabel("")
         self.key_status.setObjectName("Stat")
@@ -526,50 +635,64 @@ class SettingsDialog(QDialog):
 
         self.model = QComboBox()
         self.model.setEditable(True)
+        self.model.setMinimumHeight(34)
         self.model.addItems(MODELS.get(settings.provider, ["deepseek-flash"]))
         self.model.setCurrentText(settings.model)
-        form.addRow("Модель", self.model)
+        form.addRow(self._field_label("Модель"), self.model)
 
         self.theme = QComboBox()
+        self.theme.setMinimumHeight(34)
         self.theme.addItem("Как в системе", "system")
         self.theme.addItem("Светлая", "light")
         self.theme.addItem("Тёмная", "dark")
         index = self.theme.findData(settings.theme_mode)
         self.theme.setCurrentIndex(max(0, index))
-        form.addRow("Тема оформления", self.theme)
+        form.addRow(self._field_label("Тема оформления"), self.theme)
 
         folder_row = QHBoxLayout()
         self.output_dir = QLineEdit(settings.output_dir)
         self.output_dir.setPlaceholderText("рядом с исходным файлом")
+        self.output_dir.setMinimumHeight(34)
         folder_row.addWidget(self.output_dir)
         browse = QPushButton("Выбрать…")
+        browse.setMinimumHeight(34)
         browse.clicked.connect(self._browse)
         folder_row.addWidget(browse)
-        form.addRow("Папка для книг", folder_row)
+        form.addRow(self._field_label("Папка для книг"), folder_row)
 
         hint_text = (
             "Ключ шифруется средствами Windows и хранится только на этом компьютере.\n"
             f"Папка настроек: {config_dir()}"
         )
         if diagnostics.integrity_level() == "low":
-            hint_text += (
-                "\n\nПриложение запущено с ограниченными правами: Windows не даёт ему "
-                "писать в AppData и Downloads. Запусти ярлык обычным двойным щелчком — "
-                "тогда настройки лягут на своё место."
-            )
+            hint_text += "\nWindows ограничил права: настройки могут не сохраниться."
         hint = QLabel(hint_text)
         hint.setObjectName("Stat")
         hint.setWordWrap(True)
-        layout.addStretch()
-        layout.addWidget(hint)
+        if diagnostics.integrity_level() == "low":
+            hint.setToolTip(
+                "Приложение запущено с ограниченными правами: Windows не даёт ему писать "
+                "в AppData и Downloads. Запусти ярлык обычным двойным щелчком — тогда "
+                "настройки лягут на своё место."
+            )
+
+        receipt = QFrame()
+        receipt.setObjectName("Receipt")
+        receipt_row = QHBoxLayout(receipt)
+        receipt_row.setContentsMargins(22, 14, 18, 14)
+        receipt_row.setSpacing(16)
+        receipt_row.addWidget(hint, stretch=1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Ok).setText("Сохранить")
         buttons.button(QDialogButtonBox.Ok).setObjectName("Primary")
+
         buttons.button(QDialogButtonBox.Cancel).setText("Отмена")
+
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        receipt_row.addWidget(buttons)
+        body.addWidget(receipt)
 
         # Ключ вставили — через полсекунды проверяем и подтягиваем модели.
         self._key_timer = QTimer(self)
@@ -580,6 +703,21 @@ class SettingsDialog(QDialog):
         self.base_url.editingFinished.connect(lambda: self._schedule_check(self.api_key.text()))
         if settings.can_translate:
             QTimer.singleShot(200, self._check_key)
+
+    @staticmethod
+    def _header_title() -> QLabel:
+        """Заголовок окна в шапке: то же место, где на других экранах кнопка."""
+        title = QLabel("Настройки")
+        title.setObjectName("Filename")
+        return title
+
+    @staticmethod
+    def _field_label(text: str) -> QLabel:
+        """Подпись поля: держит общую ширину колонки, как в макете."""
+        label = QLabel(text)
+        label.setMinimumWidth(250)
+        label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        return label
 
     def _schedule_check(self, text: str) -> None:
         self.key_status.setText("")
@@ -678,7 +816,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Booktify")
         self.setWindowIcon(QIcon(resource_path("assets", "icon.png")))
         self.resize(1000, 720)
-        self.setMinimumSize(880, 620)
+        self.setMinimumSize(880, 660)
         self.apply_theme()
 
         self.stack = QStackedWidget()
@@ -703,6 +841,8 @@ class MainWindow(QMainWindow):
         self.book_page.startRequested.connect(self.start_translation)
         self.book_page.qualityChanged.connect(self._quality_changed)
         self.progress_page.cancelRequested.connect(self.cancel_translation)
+        self.progress_page.settingsRequested.connect(self.open_settings)
+        self.done_page.settingsRequested.connect(self.open_settings)
         self.done_page.openRequested.connect(self._open_result)
         self.done_page.folderRequested.connect(self._show_result_folder)
         self.done_page.againRequested.connect(self.show_home)
@@ -739,15 +879,18 @@ class MainWindow(QMainWindow):
     def show_home(self) -> None:
         self.stack.setCurrentWidget(self.home)
         self.home.set_recents(self.settings.recent)
-
+        self.home.setFocus()
     def show_book(self) -> None:
         self.stack.setCurrentWidget(self.book_page)
+        self.book_page.start.setFocus()
 
     def show_progress(self) -> None:
         self.stack.setCurrentWidget(self.progress_page)
+        self.progress_page.setFocus()
 
     def show_done(self) -> None:
         self.stack.setCurrentWidget(self.done_page)
+        self.done_page.setFocus()
 
     # ------------------------------------------------------------------ книга
 

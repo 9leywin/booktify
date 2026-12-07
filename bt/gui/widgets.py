@@ -1,20 +1,22 @@
-"""Мелкие виджеты: зона перетаскивания, кольцо прогресса, обложка."""
+"""Мелкие виджеты «Приёмника»: лоток, шкала, обложка и плашка недавних книг."""
 
 from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
+    QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
-    QToolButton,
+    QStyledItemDelegate,
     QPushButton,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -23,9 +25,15 @@ from . import theme
 
 ALLOWED = (".epub", ".fb2", ".pdf", ".zip")
 
+#: Доли высоты лотка из референса: заголовок, слот, клавиша.
+TITLE_AT = 0.21
+SLOT_AT = 0.47
+KEY_AT = 0.74
+SLOT_WIDTH = 0.91
+
 
 class DropZone(QFrame):
-    """Приёмный лоток: файл можно перетащить или выбрать с клавиатуры."""
+    """Приёмный лоток: сюда кидают книгу или жмут клавишу под слотом."""
 
     fileChosen = Signal(str)
 
@@ -38,34 +46,42 @@ class DropZone(QFrame):
         self.setProperty("dragging", False)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(32, 24, 32, 24)
-        layout.setSpacing(8)
-        layout.addStretch()
+        # Материал рисуется рамкой QSS, поэтому запас внутри небольшой.
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(0)
 
-        title = QLabel("Перетащи сюда книгу")
-        title.setObjectName("H1")
-        title.setAlignment(Qt.AlignCenter)
-        layout.addWidget(title)
+        self._title = QLabel("Перетащи сюда книгу")
+        self._title.setObjectName("Display")
+        self._title.setAlignment(Qt.AlignCenter)
 
-        hint = QLabel("EPUB · FB2 · PDF с текстом")
-        hint.setObjectName("Subtitle")
-        hint.setAlignment(Qt.AlignCenter)
-        layout.addWidget(hint)
+        self._hint = QLabel("EPUB · FB2 · PDF с текстом")
+        self._hint.setObjectName("Subtitle")
+        self._hint.setAlignment(Qt.AlignCenter)
 
-        layout.addSpacing(12)
-        slot = QFrame()
-        slot.setObjectName("FeedSlot")
-        slot.setFixedHeight(14)
-        slot.setFixedWidth(460)
-        slot.setAttribute(Qt.WA_TransparentForMouseEvents)
-        layout.addWidget(slot, alignment=Qt.AlignHCenter)
-        layout.addSpacing(16)
-        button = QPushButton("Выбрать файл")
-        button.setObjectName("Primary")
-        button.setMinimumWidth(210)
-        button.clicked.connect(self._browse)
-        layout.addWidget(button, alignment=Qt.AlignHCenter)
-        layout.addStretch()
+        self._slot = QFrame()
+        self._slot.setObjectName("FeedSlot")
+        self._slot.setFixedHeight(43)
+        self._slot.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+        self._button = QPushButton("Выбрать файл")
+        self._button.setObjectName("Primary")
+        self._button.setCursor(Qt.PointingHandCursor)
+        self._button.setMinimumWidth(210)
+        self._button.clicked.connect(self._browse)
+
+        layout.addStretch(21)
+        layout.addWidget(self._title)
+        layout.addSpacing(6)
+        layout.addWidget(self._hint)
+        layout.addStretch(26)
+        layout.addWidget(self._slot, alignment=Qt.AlignHCenter)
+        layout.addStretch(27)
+        layout.addWidget(self._button, alignment=Qt.AlignHCenter)
+        layout.addStretch(26)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._slot.setFixedWidth(max(160, int(self.width() * SLOT_WIDTH) - 36))
 
     def refresh_theme(self) -> None:
         self.update()
@@ -83,7 +99,8 @@ class DropZone(QFrame):
         super().mousePressEvent(event)
 
     def dragEnterEvent(self, event) -> None:  # noqa: N802
-        if any(u.isLocalFile() and u.toLocalFile().lower().endswith(ALLOWED) for u in event.mimeData().urls()):
+        if any(u.isLocalFile() and u.toLocalFile().lower().endswith(ALLOWED)
+               for u in event.mimeData().urls()):
             event.acceptProposedAction()
             self._set_dragging(True)
 
@@ -106,7 +123,7 @@ class DropZone(QFrame):
 
 
 class ProgressRing(QWidget):
-    """Сегментная шкала с процентом; сохраняет интерфейс старого индикатора."""
+    """Сегментная шкала на оливковом дисплее: 40 делений и процент справа."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -143,38 +160,169 @@ class ProgressRing(QWidget):
                          Qt.AlignRight | Qt.AlignVCenter, f"{self._value}%")
 
 
-class CoverView(QLabel):
-    """Обложка книги или аккуратная заглушка с названием."""
+def _document_icon(size: int = 34) -> QPixmap:
+    """Значок файла в духе макета: тонкий контур с загнутым уголком."""
+    ratio = 2
+    pixmap = QPixmap(size * ratio, size * ratio)
+    pixmap.setDevicePixelRatio(ratio)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QPen(QColor(theme.LCD_TEXT), 1.6))
+    w, h, fold = size - 12, size - 4, 8
+    x, y = 5, 2
+    path = QPainterPath()
+    path.moveTo(x, y)
+    path.lineTo(x + w - fold, y)
+    path.lineTo(x + w, y + fold)
+    path.lineTo(x + w, y + h)
+    path.lineTo(x, y + h)
+    path.closeSubpath()
+    painter.drawPath(path)
+    painter.drawLine(x + w - fold, y, x + w - fold, y + fold)
+    painter.drawLine(x + w - fold, y + fold, x + w, y + fold)
+    painter.end()
+    return pixmap
+
+
+class _RecentDelegate(QStyledItemDelegate):
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        option.text = ''  # The row widget paints the label; keep the accessible model text.
+
+
+class RecentsPanel(QFrame):
+    """Плашка недавних книг: заголовок и строки, список виден сразу."""
+
+    fileChosen = Signal(str)
+
+    ROW = 64
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setFixedSize(150, 220)
+        self.setObjectName("LCD")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(26, 20, 26, 20)
+        layout.setSpacing(10)
+
+        # Остаётся QToolButton ради совместимости со снимками экранов,
+        # но выглядит и ведёт себя как обычный заголовок.
+        self.header = QToolButton()
+        self.header.setObjectName("RecentsHeader")
+        self.header.setCheckable(False)
+        self.header.setArrowType(Qt.NoArrow)
+        self.header.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.header.setText("Недавние книги")
+        self.header.setCursor(Qt.ArrowCursor)
+        self.header.setEnabled(False)
+        layout.addWidget(self.header, alignment=Qt.AlignLeft)
+
+        self.list = QListWidget()
+        self.list.setItemDelegate(_RecentDelegate(self.list))
+        self.list.setFrameShape(QFrame.NoFrame)
+        self.list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list.setSelectionMode(QListWidget.NoSelection)
+        self.list.itemClicked.connect(self._open_item)
+        self.list.itemActivated.connect(self._open_item)
+        layout.addWidget(self.list, stretch=1)
+
+    # ------------------------------------------------------------------ данные
+
+    def set_recents(self, paths: list[str]) -> None:
+        self.list.clear()
+        for path in paths[:3]:
+            if not os.path.exists(path):
+                continue
+            name = os.path.basename(path)
+            item = QListWidgetItem(f"{name}   ·   {human_size(path)}")
+            item.setData(Qt.UserRole, path)
+            item.setSizeHint(QSize(0, self.ROW))
+            self.list.addItem(item)
+            self.list.setItemWidget(item, self._row(path))
+        self.body = self.list
+        self.list.setMinimumHeight(self.ROW * self.list.count() if self.list.count() else 0)
+
+    def _row(self, path: str) -> QWidget:
+        wrap = QWidget()
+        wrap.setAttribute(Qt.WA_TransparentForMouseEvents)
+        wrap.setStyleSheet('background: transparent;')
+        col = QVBoxLayout(wrap)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(0)
+
+        row = QWidget()
+        row.setAttribute(Qt.WA_TransparentForMouseEvents)
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(14)
+
+        icon = QLabel()
+        icon.setPixmap(_document_icon(34))
+        icon.setFixedSize(34, 34)
+        line.addWidget(icon, alignment=Qt.AlignVCenter)
+
+        name = QLabel(os.path.basename(path))
+        name.setObjectName("RecentText")
+        line.addWidget(name, alignment=Qt.AlignVCenter)
+        line.addStretch(1)
+
+        size = QLabel(human_size(path))
+        size.setObjectName("Stat")
+        size.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        line.addWidget(size, alignment=Qt.AlignVCenter)
+
+        mark = QFrame()
+        mark.setFixedHeight(1)
+        mark.setStyleSheet(f"background: {theme.LCD_SELECTION}; border: none;")
+
+        col.addWidget(row)
+        col.addWidget(mark)
+        return wrap
+
+    def _open_item(self, item: QListWidgetItem) -> None:
+        path = item.data(Qt.UserRole)
+        if path:
+            self.fileChosen.emit(path)
+
+
+class CoverView(QLabel):
+    """Обложка книги или аккуратная заглушка с названием."""
+
+    WIDTH = 176
+    HEIGHT = 226
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setFixedSize(self.WIDTH, self.HEIGHT)
         self.setAlignment(Qt.AlignCenter)
         self.setObjectName("BookCover")
+        self._title = ""
 
     def set_book(self, title: str, data: bytes | None) -> None:
+        self._title = title
         pixmap = QPixmap()
-        # Совсем маленькие «картинки» — это заглушки из демо-файлов, а не обложки.
+        # Совсем маленькие «картинки» — заглушки из демо-файлов, а не обложки.
         if data and len(data) > 1024 and pixmap.loadFromData(data):
-            self.setPixmap(pixmap.scaled(self.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self.setPixmap(pixmap.scaled(self.size(), Qt.KeepAspectRatio,
+                                         Qt.SmoothTransformation))
             return
 
         placeholder = QPixmap(self.size())
         placeholder.fill(Qt.transparent)
         painter = QPainter(placeholder)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.fillRect(placeholder.rect(), QColor("#48493c"))
-        painter.fillRect(7, 0, 2, self.height(), QColor("#949580"))
-        painter.setPen(QColor("#f5f2dd"))
+        body_color = "#3E3D36" if theme.is_dark() else "#48493C"
+        spine_color = "#6E6B5E" if theme.is_dark() else "#949580"
+        painter.fillRect(placeholder.rect(), QColor(body_color))
+        painter.fillRect(9, 0, 3, self.height(), QColor(spine_color))
+        painter.setPen(QColor("#F5F2DD"))
         font = QFont(self.font())
-        font.setPointSize(11)
+        font.setPointSize(12)
         font.setWeight(QFont.DemiBold)
         painter.setFont(font)
-        painter.drawText(
-            QRectF(12, 20, self.width() - 24, self.height() - 40),
-            Qt.AlignCenter | Qt.TextWordWrap,
-            title[:120],
-        )
+        painter.drawText(QRectF(16, 24, self.width() - 32, self.height() - 48),
+                         Qt.AlignCenter | Qt.TextWordWrap, title[:160])
         painter.end()
         self.setPixmap(placeholder)
 
@@ -187,103 +335,3 @@ def human_size(path: str) -> str:
     if size > 1024 * 1024:
         return f"{size / (1024 * 1024):.1f} МБ"
     return f"{max(1, size // 1024)} КБ"
-
-
-class RecentsPanel(QFrame):
-    """Свёрнутый список недавних книг с плавным раскрытием."""
-
-    fileChosen = Signal(str)
-
-    def __init__(self, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.setObjectName("LCD")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 12, 18, 12)
-        layout.setSpacing(2)
-
-        self.header = QToolButton()
-        self.header.setObjectName("RecentsHeader")
-        self.header.setCheckable(True)
-        self.header.setArrowType(Qt.RightArrow)
-        self.header.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        self.header.setText("Недавние книги")
-        self.header.setCursor(Qt.PointingHandCursor)
-        self.header.clicked.connect(self._toggle)
-        layout.addWidget(self.header, alignment=Qt.AlignLeft)
-
-        self.body = QWidget()
-        body_layout = QVBoxLayout(self.body)
-        body_layout.setContentsMargins(0, 0, 0, 0)
-        self.list = QListWidget()
-        self.list.itemClicked.connect(self._open_item)
-        self.list.itemActivated.connect(lambda item: self._open_item(item) if self.isVisible() else None)
-        body_layout.addWidget(self.list)
-        self.body.setMaximumHeight(0)
-        layout.addWidget(self.body)
-
-        self._anim = QPropertyAnimation(self.body, b"maximumHeight", self)
-        self._anim.setDuration(220)
-        self._anim.setEasingCurve(QEasingCurve.OutCubic)
-        self._initialized = False
-
-    # ------------------------------------------------------------------ данные
-
-    def set_recents(self, paths: list[str]) -> None:
-        self.list.clear()
-        for path in paths[:6]:
-            if not os.path.exists(path):
-                continue
-            item = QListWidgetItem(f"{os.path.basename(path)}   ·   {human_size(path)}")
-            item.setData(Qt.UserRole, path)
-            self.list.addItem(item)
-
-        has_items = self.list.count() > 0
-        self.header.setEnabled(has_items)
-        self.header.setText(f"Недавние книги · {self.list.count()}" if has_items else "Недавние книги")
-        if has_items and not self._initialized:
-            self.header.setChecked(True)
-            self.header.setArrowType(Qt.DownArrow)
-            self._initialized = True
-        if not has_items:
-            self._collapse(immediate=True)
-            self._initialized = False
-        elif self.header.isChecked():
-            self.body.setMaximumHeight(self._target_height())
-
-    def _open_item(self, item: QListWidgetItem) -> None:
-        path = item.data(Qt.UserRole)
-        if path:
-            self.fileChosen.emit(path)
-
-    # --------------------------------------------------------------- анимация
-
-    def _toggle(self, checked: bool) -> None:
-        if checked:
-            self._expand()
-        else:
-            self._collapse()
-
-    def _target_height(self) -> int:
-        count = self.list.count()
-        if not count:
-            return 0
-        row = self.list.sizeHintForRow(0) + 8
-        return min(row * count + 8, 190)
-
-    def _expand(self) -> None:
-        self.header.setArrowType(Qt.DownArrow)
-        self._animate(self._target_height())
-
-    def _collapse(self, immediate: bool = False) -> None:
-        self.header.setArrowType(Qt.RightArrow)
-        self.header.setChecked(False)
-        if immediate:
-            self.body.setMaximumHeight(0)
-            return
-        self._animate(0)
-
-    def _animate(self, target: int) -> None:
-        self._anim.stop()
-        self._anim.setStartValue(self.body.maximumHeight())
-        self._anim.setEndValue(target)
-        self._anim.start()

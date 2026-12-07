@@ -1,123 +1,87 @@
-"""Скриншоты интерфейса без открытия окна: offscreen-рендер в PNG."""
-
+"""Снять реальные виджеты Qt с одной и той же книгой, не читая настройки пользователя."""
 from __future__ import annotations
 
+import argparse
 import os
 import sys
-import tempfile
+from uuid import uuid4
+from pathlib import Path
+from unittest.mock import patch
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ.setdefault("BT_CONFIG_DIR", os.path.join(tempfile.gettempdir(), "bt-shot-config"))
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+if os.name == 'nt':
+    os.environ.setdefault('QT_QPA_FONTDIR', str(Path(os.environ['WINDIR']) / 'Fonts'))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
-
-from PySide6.QtWidgets import QApplication  # noqa: E402
-
-from bt.config import Settings  # noqa: E402
-from bt.gui import theme  # noqa: E402
-from bt.gui.app import MainWindow, SettingsDialog  # noqa: E402
-from bt.gui.worker import RunOutcome  # noqa: E402
-from bt.importers import import_book  # noqa: E402
-
-
-def save(widget, path: str) -> None:
-    widget.grab().save(path)
-    print("сохранено:", path)
+from PySide6.QtWidgets import QApplication
+from bt.config import Settings
+from bt.gui.app import MainWindow, SettingsDialog
+from bt.gui.worker import RunOutcome
+from bt.importers import import_book
 
 
-def main() -> int:
-    out_dir = os.path.join(ROOT, "demo", "gui")
-    os.makedirs(out_dir, exist_ok=True)
+def render(out: Path, size: tuple[int, int]) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    source = ROOT / 'demo' / 'sam_en_ch1.fb2'
+    book = import_book(str(source))
+    settings = Settings(theme_mode='light', recent=[str(source)])
+    w = MainWindow(settings)
+    w.resize(*size)
+    w.show()
 
-    app = QApplication(sys.argv)
-    theme.set_mode(False)
-    app.setStyleSheet(theme.qss())
+    def shot(name, widget=w):
+        app.processEvents()
+        if not widget.grab().save(str(out / (name + '.png'))):
+            raise OSError(name)
 
-    settings = Settings()
-    settings.theme_mode = "light"
-    window = MainWindow(settings)
-    window.resize(1000, 720)
-    window.show()
+    w.show_home()
+    shot('1-home-recents')
+    w.home.set_recents([])
+    shot('1-home')
+    w.current_path = str(source)
+    w._book_loaded(book)
+    shot('2-book')
+    w.progress_page.start(book.meta.title)
+    w.progress_page.set_phase('translate')
+    w.progress_page.update_progress(37, 149, 12, 14 * 60)
+    w.show_progress()
+    shot('3-progress')
+    w.outcome = RunOutcome(path=r'C:\Книги\Готовые\sam_en_ch1 (RU).epub', seconds=2520,
+                           chunks=149, cached=3, failed=0, applied=41)
+    w.done_page.set_outcome(w.outcome)
+    w.show_done()
+    shot('4-done')
 
-    window.show_home()
-    app.processEvents()
-    save(window, os.path.join(out_dir, "1-home.png"))
+    def settings_shot(name):
+        # В снимок не должен попадать путь реального профиля Windows.
+        with patch('bt.gui.app.config_dir', return_value=r'C:\Booktify\settings'), \
+                patch('bt.diagnostics.integrity_level', return_value='medium'):
+            dialog = SettingsDialog(settings, w)
+        dialog.show()
+        shot(name, dialog)
+        dialog.close()
 
-    source = os.path.join(ROOT, "demo", "sam_en_ch1.fb2")
-    if not os.path.exists(source):
-        source = os.path.join(ROOT, "demo", "test.fb2")
-    book = import_book(source)
-    window.current_path = source
-    window._book_loaded(book)
-    app.processEvents()
-    save(window, os.path.join(out_dir, "2-book.png"))
-
-    # Свёрнутый/раскрытый список недавних книг.
-    from PySide6.QtCore import QEventLoop, QTimer
-
-    window.show_home()
-    window.home.recents.header.click()
-    loop = QEventLoop()
-    QTimer.singleShot(400, loop.quit)
-    loop.exec()
-    save(window, os.path.join(out_dir, "1-home-recents.png"))
-    window.home.recents.header.click()
-
-    window.progress_page.start(book.meta.title)
-    window.progress_page.update_progress(37, 149, 12, 14 * 60)
-    window.show_progress()
-    app.processEvents()
-    save(window, os.path.join(out_dir, "3-progress.png"))
-
-    window.outcome = RunOutcome(
-        path=os.path.join(os.path.dirname(source), "Test (RU).epub"),
-        seconds=2520, chunks=149, cached=3, failed=0, applied=41,
-    )
-    window.done_page.set_outcome(window.outcome)
-    window.show_done()
-    app.processEvents()
-    save(window, os.path.join(out_dir, "4-done.png"))
-
-    dialog = SettingsDialog(settings, window)
-    dialog.resize(560, 640)
-    dialog.show()
-    app.processEvents()
-    save(dialog, os.path.join(out_dir, "6-settings.png"))
-    dialog.close()
-
-    # Тёмная тема: те же экраны, другая палитра.
-    window.settings.theme_mode = "dark"
-    window.apply_theme()
-    app.processEvents()
-    window.show_home()
-    app.processEvents()
-    save(window, os.path.join(out_dir, "1-home-dark.png"))
-    window.show_book()
-    app.processEvents()
-    save(window, os.path.join(out_dir, "2-book-dark.png"))
-    dark_settings = SettingsDialog(settings, window)
-    dark_settings.resize(560, 640)
-    dark_settings.show()
-    app.processEvents()
-    save(dark_settings, os.path.join(out_dir, "6-settings-dark.png"))
-    dark_settings.close()
-
-    theme.set_mode(False)
-    app.setStyleSheet(theme.qss())
-
-    # Установщик: своя палитра, но тот же корпус.
-    import installer_main
-
-    app.setStyleSheet(installer_main.SETUP_QSS)
-    setup = installer_main.SetupWindow()
-    setup.resize(620, 400)
-    setup.show()
-    app.processEvents()
-    save(setup, os.path.join(out_dir, "7-setup.png"))
-    setup.close()
-    return 0
+    settings_shot('6-settings')
+    w.settings.theme_mode = 'dark'
+    w.apply_theme()
+    w.show_home()
+    shot('1-home-dark')
+    w.show_book()
+    shot('2-book-dark')
+    settings_shot('6-settings-dark')
+    w.close()
 
 
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--out', type=Path, default=ROOT / 'demo' / 'gui')
+    parser.add_argument('--size', default='1120x640')
+    args = parser.parse_args()
+    width, height = (int(s) for s in args.size.split('x'))
+    scratch = ROOT / '.testtmp' / ('shots-' + uuid4().hex)
+    scratch.mkdir(parents=True)
+    with patch.dict(os.environ, {'BT_CONFIG_DIR': str(scratch)}), \
+            patch('bt.config._legacy_dirs', return_value=[]):
+        render(args.out, (width, height))

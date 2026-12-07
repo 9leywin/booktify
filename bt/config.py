@@ -201,7 +201,7 @@ class Settings:
     base_url: str = "https://api.deepseek.com"
     model: str = "deepseek-flash"
     quality: str = "standard"
-    theme_mode: str = "system"
+    theme_mode: str = "light"
     jobs: int = 3
     output_dir: str = ""
     api_key_enc: str = ""

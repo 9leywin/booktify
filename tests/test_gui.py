@@ -40,6 +40,22 @@ class GuiSmokeTest(unittest.TestCase):
         self.assertEqual(self.window.stack.count(), 4)
         self.assertIs(self.window.stack.currentWidget(), self.window.home)
 
+    def test_receiver_slot_follows_tray_width(self) -> None:
+        from PySide6.QtWidgets import QFrame
+
+        self.window.show()
+        tray = self.window.home.drop
+        slot = tray.findChild(QFrame, "FeedSlot")
+        self.assertIsNotNone(slot)
+        widths = []
+        for width in (960, 1280):
+            self.window.resize(width, 680)
+            self.app.processEvents()
+            self.assertGreater(slot.width(), tray.width() * 0.8)
+            self.assertLess(slot.width(), tray.width())
+            widths.append(slot.width())
+        self.assertGreater(widths[1] - widths[0], 200)
+
     def test_book_loaded(self) -> None:
         book = import_book(self.source)
         self.window.current_path = self.source
@@ -177,7 +193,8 @@ class GuiSmokeTest(unittest.TestCase):
         from bt.gui.app import SettingsDialog
 
         dialog = SettingsDialog(Settings(), self.window)
-        self.assertEqual(dialog.theme.currentData(), "system")
+        self.assertEqual(dialog.theme.currentData(), "light")
+        self.assertNotEqual(dialog.theme.findData("system"), -1)
         self.assertFalse(hasattr(dialog, "jobs"))
         self.assertFalse(hasattr(dialog, "model_hint"))
         self.assertEqual(dialog.provider.count(), 3)
