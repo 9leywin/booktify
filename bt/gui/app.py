@@ -687,7 +687,10 @@ class SettingsDialog(QDialog):
         buttons.button(QDialogButtonBox.Ok).setText("Сохранить")
         buttons.button(QDialogButtonBox.Ok).setObjectName("Primary")
 
-        buttons.button(QDialogButtonBox.Cancel).setText("Отмена")
+        cancel = buttons.button(QDialogButtonBox.Cancel)
+        cancel.setText("Отмена")
+        cancel.setAutoDefault(False)
+        buttons.button(QDialogButtonBox.Ok).setDefault(True)
 
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
